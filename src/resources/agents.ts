@@ -205,6 +205,43 @@ export interface VersionSide {
 }
 
 /** A roll-back proposal: the live version of an agent fails clearly more often than the version before it. A lead, never proof. */
+/** One run replayed by `replayRegression` or `replayLimitProposal`. */
+export interface ReplayRun {
+  /** The original run that failed. */
+  runId: string;
+  /** How it ended before, such as `error` or `max_steps_exceeded`. */
+  before: { status: string };
+  after: {
+    outcome: 'finished' | 'stopped' | 'error' | 'skipped';
+    /** For `stopped`, why (such as `max_steps_exceeded`); for `error`, the error; for `skipped`, `budget` or `quota`. */
+    detail: string | null;
+    steps: number;
+    toolCalls: number;
+    /** Tool calls that were not run and answered with a stand-in. */
+    simulatedCalls: number;
+    costUsd: number;
+  };
+}
+
+/** The result of trying a proposal on recent failed runs. Nothing was saved or changed; it cost model calls. */
+export interface ProposalReplay {
+  proposalId: string;
+  agentId: string;
+  /** What was replayed: an older version, or the live version with a raised limit. */
+  tried: { kind: 'rollback'; version: number } | { kind: 'limit'; limit: string; from: number; to: number };
+  replayed: number;
+  /** Runs that got to the end. */
+  finished: number;
+  stopped: number;
+  errored: number;
+  skipped: number;
+  simulatedCalls: number;
+  costUsd: number;
+  runs: ReplayRun[];
+  /** What this cannot tell you. Show them with the result. */
+  caveats: string[];
+}
+
 export interface AgentRegression {
   id: string;
   agentId: string;
@@ -326,6 +363,20 @@ export function mapVersionSide(x: Record<string, any>): VersionSide {
  * capabilities. Mirrors the full /v1/agents surface (see openapi.yaml):
  * CRUD + deploy, plus run/run-history/sessions/transcript.
  */
+const REPLAY_MS = 300_000;
+
+function toReplay(d: Record<string, any>): ProposalReplay {
+  return {
+    proposalId: d.proposal_id, agentId: d.agent_id, tried: d.tried,
+    replayed: d.replayed, finished: d.finished, stopped: d.stopped, errored: d.errored, skipped: d.skipped,
+    simulatedCalls: d.simulated_calls, costUsd: d.cost_usd, caveats: d.caveats,
+    runs: (d.runs as Array<Record<string, any>>).map((r) => ({
+      runId: r.run_id, before: r.before,
+      after: { outcome: r.after.outcome, detail: r.after.detail, steps: r.after.steps, toolCalls: r.after.tool_calls, simulatedCalls: r.after.simulated_calls, costUsd: r.after.cost_usd },
+    })),
+  };
+}
+
 export class AgentsResource {
   constructor(private readonly http: HttpClient) {}
 
@@ -396,6 +447,23 @@ export class AgentsResource {
         agentId: n.agent_id, agentName: n.agent_name, limitKind: n.limit_kind, limitLabel: n.limit_label, stopped: n.stopped, runs: n.runs, reason: n.reason, detail: n.detail,
       })),
     };
+  }
+
+  /**
+   * Try a roll-back proposal on up to 5 recent runs that failed: the older version is replayed on them, and the result says how many got to
+   * the end. It changes nothing and saves nothing (no run, trace or memory entry). Only read-only tools run (knowledge search, calculate,
+   * classify, extract); every other tool answers with a stand-in and is counted in `simulatedCalls`. Only the opening message of each run is
+   * replayed and guardrails are not applied, so read the result as a lead, not proof. Calls a model for each run and is billed like any run
+   * (each held to $0.50, no new run after $2); not retried, so a failure never bills twice. Needs a full-access key. Throws 400
+   * `REPLAY_NOT_AVAILABLE` for a workflow, 409 `NOTHING_TO_REPLAY` or `PROPOSAL_NOT_OPEN`.
+   */
+  async replayRegression(id: string): Promise<ProposalReplay> {
+    return toReplay(await this.http.postLongRunning<Record<string, any>>(`/v1/agents/regressions/${encodeURIComponent(id)}/replay`, {}, REPLAY_MS));
+  }
+
+  /** Try a limit proposal the same way: the live version with the raised limit, replayed on recent runs that stopped at that limit. See `replayRegression`. */
+  async replayLimitProposal(id: string): Promise<ProposalReplay> {
+    return toReplay(await this.http.postLongRunning<Record<string, any>>(`/v1/agents/limit-proposals/${encodeURIComponent(id)}/replay`, {}, REPLAY_MS));
   }
 
   /** Stage a limit proposal: the raised limit goes into the agent's draft (added to one that exists), and nothing goes live until the agent is deployed. Calls no model. Throws a 409 `PROPOSAL_NOT_OPEN` when it is no longer open. */

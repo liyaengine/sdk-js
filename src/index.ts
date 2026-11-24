@@ -30,6 +30,8 @@ export type {
   AgentLimitProposal,
   AgentLimitProposals,
   AgentLimitNotProposed,
+  ProposalReplay,
+  ReplayRun,
   RegressionOutcome,
   VersionSide,
   Pagination,

@@ -31,6 +31,15 @@ const fixtureAgent = {
 
 let lastRegressionsUrl = '';
 let lastSnooze: { url: string; body: unknown } | undefined;
+let limitReplayCalls = 0;
+const replayFixture = {
+  proposal_id: 'rollback:a1:4:3', agent_id: 'a1', tried: { kind: 'rollback', version: 3 }, replayed: 2, finished: 1, stopped: 1, errored: 0, skipped: 0, simulated_calls: 2, cost_usd: 0.07,
+  runs: [
+    { run_id: 'r1', before: { status: 'error' }, after: { outcome: 'finished', detail: null, steps: 3, tool_calls: 1, simulated_calls: 1, cost_usd: 0.03 } },
+    { run_id: 'r2', before: { status: 'max_steps_exceeded' }, after: { outcome: 'stopped', detail: 'max_steps_exceeded', steps: 10, tool_calls: 4, simulated_calls: 1, cost_usd: 0.04 } },
+  ],
+  caveats: ['Only the opening message of each run is replayed.'],
+};
 let lastRegressionPost: { path: string; id: string; body: unknown } | undefined;
 const server = setupServer(
   http.get(`${BASE_URL}/v1/agents/regressions/decided`, ({ request }) => {
@@ -52,6 +61,8 @@ const server = setupServer(
   http.post(`${BASE_URL}/v1/agents/limit-proposals/:id/stage`, () => HttpResponse.json({ success: true, data: { limit: 'steps', proposed: 30, staged_as_draft: true, decision_id: 'd1', recorded: true } })),
   http.post(`${BASE_URL}/v1/agents/limit-proposals/:id/dismiss`, async ({ request }) => { lastRegressionPost = { path: 'dismiss', id: 'limit', body: await request.json() }; return HttpResponse.json({ success: true, data: { decision_id: 'd2' } }); }),
   http.post(`${BASE_URL}/v1/agents/limit-proposals/:id/snooze`, async ({ request }) => { lastSnooze = { url: request.url, body: await request.json() }; return HttpResponse.json({ success: true, data: { decision_id: 'd3', snoozed_until: '2026-12-05T00:00:00.000Z' } }); }),
+  http.post(`${BASE_URL}/v1/agents/regressions/:id/replay`, () => HttpResponse.json({ success: true, data: replayFixture })),
+  http.post(`${BASE_URL}/v1/agents/limit-proposals/:id/replay`, () => { limitReplayCalls += 1; return HttpResponse.json({ success: false, error: { code: 'NOTHING_TO_REPLAY', message: 'There are no recent failed runs with a message to replay.' } }, { status: 409 }); }),
   http.post(`${BASE_URL}/v1/agents/regressions/:id/snooze`, async ({ request }) => { lastSnooze = { url: request.url, body: await request.json() }; return HttpResponse.json({ success: true, data: { decision_id: 'd4', snoozed_until: '2026-12-05T00:00:00.000Z' } }); }),
   // Before /v1/agents/:agentKey, which would take "regressions" for an agent key.
   http.get(`${BASE_URL}/v1/agents/regressions`, ({ request }) => {
@@ -300,6 +311,17 @@ describe('agents.limitProposals and snooze', () => {
     expect(out).toMatchObject({ windowDays: 30, minStoppedRuns: 10, minStoppedShare: 0.05 });
     expect(out.proposals[0]).toMatchObject({ id: 'limit:a1:steps:20', agentName: 'Dispute triage', stoppedRate: 20.8, hasDraft: false, limit: { current: 20, proposed: 30 } });
     expect(out.notProposed[0]).toMatchObject({ reason: 'looping', agentName: 'KYC', limitKind: 'steps' });
+  });
+
+  it('replays a roll-back on recent failures, in camelCase, and never retries a replay that fails (it would bill twice)', async () => {
+    const c = client();
+    const r = await c.agents.replayRegression('rollback:a1:4:3');
+    expect(r).toMatchObject({ proposalId: 'rollback:a1:4:3', tried: { kind: 'rollback', version: 3 }, replayed: 2, finished: 1, stopped: 1, simulatedCalls: 2, costUsd: 0.07 });
+    expect(r.runs[1]).toEqual({ runId: 'r2', before: { status: 'max_steps_exceeded' }, after: { outcome: 'stopped', detail: 'max_steps_exceeded', steps: 10, toolCalls: 4, simulatedCalls: 1, costUsd: 0.04 } });
+    expect(r.caveats.length).toBeGreaterThan(0);
+    limitReplayCalls = 0;
+    await expect(c.agents.replayLimitProposal('limit:a1:steps:20')).rejects.toMatchObject({ status: 409 });
+    expect(limitReplayCalls).toBe(1);
   });
 
   it('stages, dismisses and snoozes a limit proposal, and snoozes a roll-back', async () => {
