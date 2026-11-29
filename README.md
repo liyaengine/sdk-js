@@ -369,6 +369,8 @@ const waiting = await client.workflows.approvals.list({ status: 'pending' });
 
 A Suite binds a Dataset to one intent, agent or workflow; `suites.run()` runs it for real and scores what it produces. `runs.submit()`/`evaluations.score()` score a response you already generated yourself — no intent execution involved.
 
+> **Upgrading to 0.22.0:** suites can now target an agent or workflow, so `EvalSuite.intent_key` and `domain_key` are `string | null`. Code that reads `suite.intent_key` as a string needs a null check (use `suite.target_type` to tell the target kinds apart).
+
 ```ts
 const dataset = await client.evaluations.datasets.create({
   name: 'Support Replies',
