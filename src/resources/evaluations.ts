@@ -77,13 +77,47 @@ export interface EvaluationGatePolicy {
   min_mean_score?: number;
 }
 
-/** A suite binds a Dataset to one specific (domain_key, intent_key); at most one custom scorer, either kind. */
+/** What a suite runs. An agent or workflow really runs during an evaluation; a prompt is tested through an intent that uses it. */
+export type EvalTargetType = 'intent' | 'agent' | 'workflow';
+
+/** Something running an agent or workflow could do for real: call one of your actions, notify, stop for approval, start a workflow, and so on. */
+export interface EvalSideEffect { kind: string; count: number; label: string }
+
+/**
+ * none: nothing to accept. acknowledged: exactly this list was accepted. needs_acknowledgement: not accepted yet.
+ * needs_review: the target can now do more than was accepted, so a run is refused until it is accepted again.
+ */
+export type EvalSideEffectsStatus = 'none' | 'acknowledged' | 'needs_acknowledgement' | 'needs_review';
+
+/** What a suite runs, by name, as of the last read. Present when listing suites. */
+export interface EvalSuiteTarget {
+  type: EvalTargetType;
+  id: string | null;
+  /** For an intent, `domain_key/intent_key`. For an agent or workflow, its key. */
+  key: string | null;
+  name: string;
+  /** False when the agent or workflow was deleted. A run then fails to start. */
+  exists: boolean;
+  side_effects: EvalSideEffect[];
+  side_effects_status: EvalSideEffectsStatus;
+}
+
+/** A suite binds a Dataset to one thing to run: an intent, an agent or a workflow. At most one custom scorer, either kind. */
 export interface EvalSuite {
   id: string;
   tenant_id: string;
   name: string;
-  domain_key: string;
-  intent_key: string;
+  /** Absent on a suite from before targets existed, which is an intent. */
+  target_type?: EvalTargetType;
+  /** The agent or workflow id. Null for an intent suite. */
+  target_id?: string | null;
+  /** For an agent or workflow suite: whether the exact list of side effects was accepted. */
+  side_effects_acknowledged?: boolean;
+  target?: EvalSuiteTarget;
+  /** For an intent, its domain. For an agent or workflow, the domain it belongs to, when it has one. */
+  domain_key: string | null;
+  /** Only an intent suite has one. */
+  intent_key: string | null;
   dataset_id: string;
   custom_scorer_expression: string | null;
   custom_scorer_label: string | null;
@@ -97,10 +131,8 @@ export interface EvalSuite {
   updated_at: string;
 }
 
-export interface CreateEvalSuiteInput {
+interface CreateEvalSuiteBase {
   name: string;
-  domain_key: string;
-  intent_key: string;
   dataset_id: string;
   custom_scorer_expression?: string;
   custom_scorer_label?: string;
@@ -110,9 +142,29 @@ export interface CreateEvalSuiteInput {
   gate_policy?: EvaluationGatePolicy | null;
 }
 
+/**
+ * A suite runs one thing. With no `target_type` it is an intent suite, as it always was. An agent or workflow that could do something real is
+ * refused (409 `SIDE_EFFECTS_NOT_ACKNOWLEDGED`, with `details.side_effects`) unless `acknowledge_side_effects` is true.
+ */
+export type CreateEvalSuiteInput = CreateEvalSuiteBase & (
+  | { target_type?: 'intent'; domain_key: string; intent_key: string }
+  | { target_type: 'agent'; agent_id: string; acknowledge_side_effects?: boolean }
+  | { target_type: 'workflow'; workflow_id: string; acknowledge_side_effects?: boolean }
+);
+
+/** Everything a suite can run. A prompt cannot run alone, so it is tested through the intents listed under `bound_intents`. */
+export interface EvalTargetOptions {
+  intents: Array<{ domain_key: string; domain_name: string; intent_key: string; name: string; is_active: boolean }>;
+  agents: Array<{ id: string; key: string; name: string; status: string; domain_key: string | null; side_effects: EvalSideEffect[] }>;
+  workflows: Array<{ id: string; key: string; name: string; status: string; domain_key: string | null; side_effects: EvalSideEffect[] }>;
+  prompts: Array<{ id: string; key: string; name: string; status: string; bound_intents: Array<{ domain_key: string; intent_key: string; name: string }> }>;
+}
+
 export interface UpdateEvalSuiteInput {
   name?: string;
   dataset_id?: string;
+  /** For an agent or workflow suite only. true accepts what the target can do now (a capability added since needs this again); false withdraws it. */
+  acknowledge_side_effects?: boolean;
   custom_scorer_expression?: string | null;
   custom_scorer_label?: string | null;
   custom_scorer_webhook_url?: string | null;
@@ -352,13 +404,24 @@ class EvalCasesResource {
   }
 }
 
+class EvalTargetsResource {
+  constructor(private readonly http: HttpClient) {}
+
+  /** What a suite can run, with what running each agent or workflow could do. */
+  async list(): Promise<EvalTargetOptions> {
+    return this.http.get<EvalTargetOptions>('/v1/evals/targets');
+  }
+}
+
 class EvalSuitesResource {
   constructor(private readonly http: HttpClient) {}
 
-  async list(filter: { domain_key?: string; intent_key?: string } = {}): Promise<EvalSuite[]> {
+  async list(filter: { domain_key?: string; intent_key?: string; target_type?: EvalTargetType; target_id?: string } = {}): Promise<EvalSuite[]> {
     const params = new URLSearchParams();
     if (filter.domain_key) params.set('domain_key', filter.domain_key);
     if (filter.intent_key) params.set('intent_key', filter.intent_key);
+    if (filter.target_type) params.set('target_type', filter.target_type);
+    if (filter.target_id) params.set('target_id', filter.target_id);
     const qs = params.toString();
     const { suites } = await this.http.get<{ suites: EvalSuite[] }>(`/v1/evals/suites${qs ? `?${qs}` : ''}`);
     return suites;
@@ -506,7 +569,7 @@ class EvalRunsResource {
 /**
  * Evaluation Studio — Datasets/Cases/Suites/Runs/Reviews, plus standalone
  * scoring (score()). Mirrors the full /v1/evals surface (see openapi.yaml).
- * A Suite binds a Dataset to one intent; suites.run() calls that intent for
+ * A Suite binds a Dataset to one intent, agent or workflow; suites.run() runs it for
  * real and scores what it produces, while runs.submit()/score() score a
  * response you already generated yourself.
  */
@@ -514,6 +577,8 @@ export class EvaluationsResource {
   readonly datasets: EvalDatasetsResource;
   readonly cases: EvalCasesResource;
   readonly suites: EvalSuitesResource;
+  /** What a suite can run: intents, agents, workflows, and the prompts that reach an intent. */
+  readonly targets: EvalTargetsResource;
   readonly runs: EvalRunsResource;
   readonly reviews: EvalReviewsResource;
 
@@ -521,6 +586,7 @@ export class EvaluationsResource {
     this.datasets = new EvalDatasetsResource(http);
     this.cases = new EvalCasesResource(http);
     this.suites = new EvalSuitesResource(http);
+    this.targets = new EvalTargetsResource(http);
     this.runs = new EvalRunsResource(http);
     this.reviews = new EvalReviewsResource(http);
   }

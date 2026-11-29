@@ -367,7 +367,7 @@ const waiting = await client.workflows.approvals.list({ status: 'pending' });
 
 ## Evaluations
 
-A Suite binds a Dataset to one specific intent; `suites.run()` calls that intent for real and scores what it produces. `runs.submit()`/`evaluations.score()` score a response you already generated yourself — no intent execution involved.
+A Suite binds a Dataset to one intent, agent or workflow; `suites.run()` runs it for real and scores what it produces. `runs.submit()`/`evaluations.score()` score a response you already generated yourself — no intent execution involved.
 
 ```ts
 const dataset = await client.evaluations.datasets.create({
@@ -423,6 +423,43 @@ const status = await client.evaluations.suites.getGate(suite.id);
 ```
 
 A suite with no `gate_policy` always resolves `gate_decision: 'not_configured'` — it never blocks a pipeline on its own until you set one.
+
+### Run an agent or a workflow, not only an intent
+
+A suite runs one thing: an intent (as above), an agent or a workflow. `client.evaluations.targets.list()` returns what you can choose, with what running each could do.
+
+```ts
+const targets = await client.evaluations.targets.list();   // intents, agents, workflows, and prompts with the intents bound to them
+
+const agentSuite = await client.evaluations.suites.create({
+  name: 'Deal desk agent',
+  target_type: 'agent',
+  agent_id: targets.agents[0].id,
+  dataset_id: dataset.id,
+});
+const workflowSuite = await client.evaluations.suites.create({
+  name: 'Ticket triage',
+  target_type: 'workflow',
+  workflow_id: targets.workflows[0].id,
+  dataset_id: dataset.id,
+});
+```
+
+An agent or workflow **really runs** during an evaluation (a draft can be tested before it is switched on). If it could do something real, such as call one of your actions, send a notification or start a workflow, the request is refused until you accept exactly that list:
+
+```ts
+try {
+  await client.evaluations.suites.create({ name: 'Mailer', target_type: 'agent', agent_id, dataset_id });
+} catch (e) {
+  if (e instanceof LiyaEngineAPIError && e.code === 'SIDE_EFFECTS_NOT_ACKNOWLEDGED') {
+    console.log((e.details as { side_effects: { label: string }[] }).side_effects.map(r => r.label));
+    // After a person has reviewed them:
+    await client.evaluations.suites.create({ name: 'Mailer', target_type: 'agent', agent_id, dataset_id, acknowledge_side_effects: true });
+  }
+}
+```
+
+If the agent later gains a capability, runs are refused with `SIDE_EFFECTS_CHANGED` until you accept the new list with `suites.update(id, { acknowledge_side_effects: true })`. A target that is edited while a run is going stops that run (results from two versions are never combined). A model cannot be forced on an agent or workflow, and models cannot be compared on one. A prompt is tested through an intent that uses it: pick one from `targets.prompts[].bound_intents`.
 
 ## Guardrail Policies
 

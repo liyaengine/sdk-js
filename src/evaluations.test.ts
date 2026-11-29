@@ -328,3 +328,73 @@ describe('evaluations.score', () => {
     expect(result.score).toBe(4);
   });
 });
+
+describe('evaluations suites that run an agent or a workflow', () => {
+  const email = { kind: 'email', count: 1, label: 'Can send a notification email' };
+  let seen: { url: string; body: unknown } | null = null;
+  const capture = async (request: Request) => ({ url: request.url, body: request.method === 'GET' ? null : await request.json() });
+
+  it('creates an agent suite with the agent id and no intent, and the acknowledgement when it is given', async () => {
+    server.use(http.post(`${BASE_URL}/v1/evals/suites`, async ({ request }) => {
+      seen = await capture(request);
+      return HttpResponse.json({ success: true, data: { suite: { ...fixtureSuite, target_type: 'agent', target_id: 'ag_1', domain_key: null, intent_key: null, side_effects_acknowledged: true } } }, { status: 201 });
+    }));
+    const suite = await client().evaluations.suites.create({ name: 'Mailer checks', target_type: 'agent', agent_id: 'ag_1', dataset_id: 'ds_123', acknowledge_side_effects: true });
+    expect(seen?.body).toEqual({ name: 'Mailer checks', target_type: 'agent', agent_id: 'ag_1', dataset_id: 'ds_123', acknowledge_side_effects: true });
+    expect(suite).toMatchObject({ target_type: 'agent', target_id: 'ag_1', intent_key: null, side_effects_acknowledged: true });
+  });
+
+  it('creates a workflow suite', async () => {
+    server.use(http.post(`${BASE_URL}/v1/evals/suites`, async ({ request }) => {
+      seen = await capture(request);
+      return HttpResponse.json({ success: true, data: { suite: { ...fixtureSuite, target_type: 'workflow', target_id: 'wf_1' } } }, { status: 201 });
+    }));
+    await client().evaluations.suites.create({ name: 'Triage', target_type: 'workflow', workflow_id: 'wf_1', dataset_id: 'ds_123' });
+    expect(seen?.body).toMatchObject({ target_type: 'workflow', workflow_id: 'wf_1' });
+  });
+
+  it('still creates an intent suite exactly as before, with no target_type', async () => {
+    server.use(http.post(`${BASE_URL}/v1/evals/suites`, async ({ request }) => {
+      seen = await capture(request);
+      return HttpResponse.json({ success: true, data: { suite: fixtureSuite } }, { status: 201 });
+    }));
+    await client().evaluations.suites.create({ name: 'Refunds', domain_key: 'support', intent_key: 'refund', dataset_id: 'ds_123' });
+    expect(seen?.body).toEqual({ name: 'Refunds', domain_key: 'support', intent_key: 'refund', dataset_id: 'ds_123' });
+  });
+
+  it('surfaces a refusal for unacknowledged side effects with what could happen', async () => {
+    server.use(http.post(`${BASE_URL}/v1/evals/suites`, () => HttpResponse.json(
+      { success: false, error: { code: 'SIDE_EFFECTS_NOT_ACKNOWLEDGED', message: 'Running this agent really runs it: can send a notification email.', details: { side_effects: [email] } } }, { status: 409 },
+    )));
+    const error = await client().evaluations.suites.create({ name: 'Mailer', target_type: 'agent', agent_id: 'ag_1', dataset_id: 'ds_123' }).catch(e => e);
+    expect(error).toMatchObject({ name: 'LiyaEngineAPIError', status: 409, code: 'SIDE_EFFECTS_NOT_ACKNOWLEDGED', details: { side_effects: [email] } });
+  });
+
+  it('filters suites by target, and acknowledges on update', async () => {
+    server.use(
+      http.get(`${BASE_URL}/v1/evals/suites`, ({ request }) => { seen = { url: request.url, body: null }; return HttpResponse.json({ success: true, data: { suites: [] } }); }),
+      http.patch(`${BASE_URL}/v1/evals/suites/suite_123`, async ({ request }) => { seen = await capture(request); return HttpResponse.json({ success: true, data: { suite: fixtureSuite } }); }),
+    );
+    await client().evaluations.suites.list({ target_type: 'agent', target_id: 'ag_1' });
+    expect(new URL(seen!.url).searchParams.get('target_type')).toBe('agent');
+    expect(new URL(seen!.url).searchParams.get('target_id')).toBe('ag_1');
+    await client().evaluations.suites.update('suite_123', { acknowledge_side_effects: true });
+    expect(seen?.body).toEqual({ acknowledge_side_effects: true });
+  });
+
+  it('lists what a suite can run', async () => {
+    const options = { intents: [], agents: [{ id: 'ag_1', key: 'mailer', name: 'Mailer', status: 'draft', domain_key: null, side_effects: [email] }], workflows: [], prompts: [{ id: 'p_1', key: 'voice', name: 'Voice', status: 'published', bound_intents: [{ domain_key: 'support', intent_key: 'answer', name: 'Answer' }] }] };
+    server.use(http.get(`${BASE_URL}/v1/evals/targets`, () => HttpResponse.json({ success: true, data: options })));
+    const listed = await client().evaluations.targets.list();
+    expect(listed.agents[0].side_effects[0].kind).toBe('email');
+    expect(listed.prompts[0].bound_intents[0].intent_key).toBe('answer');
+  });
+
+  it('does not accept a suite with no target to run, at compile time', () => {
+    // @ts-expect-error an agent suite needs agent_id
+    const noAgent: Parameters<ReturnType<typeof client>['evaluations']['suites']['create']>[0] = { name: 'x', target_type: 'agent', dataset_id: 'd' };
+    // @ts-expect-error an intent suite needs domain_key and intent_key
+    const noIntent: Parameters<ReturnType<typeof client>['evaluations']['suites']['create']>[0] = { name: 'x', dataset_id: 'd' };
+    expect([noAgent, noIntent]).toHaveLength(2);
+  });
+});
