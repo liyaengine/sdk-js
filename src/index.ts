@@ -236,3 +236,13 @@ export type {
 export type { MemoryOutcomes, NoteOutcome, NoteVerdict } from './resources/memory.js';
 export type { ReportCorrectionInput, ReportedPassage, CorrectionResult } from './resources/corrections.js';
 export type { HealingSettings, UpdateHealingSettingsInput, AnswerCheckSummary } from './resources/healing.js';
+export type {
+  DataSourceProvider,
+  SyncFrequency,
+  DataSourceRun,
+  DataSource,
+  CreateDataSourceInput,
+  UpdateDataSourceInput,
+  TestDataSourceInput,
+  DataSourceTestResult,
+} from './resources/dataSources.js';

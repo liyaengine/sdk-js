@@ -255,6 +255,30 @@ const preview = await client.retrievalProfiles.preview({ query: 'refund window',
 
 > **Result order.** `collections.query` now returns results in the search pipeline's own order (hybrid ranking, then re-rank) instead of re-sorting by raw similarity. `similarity` still reports the real meaning similarity.
 
+## Data sources
+
+A data source keeps documents in step with a database (`postgres`, `mysql`), a bucket (`s3`, including S3-compatible storage), a JSON API (`rest_api`) or a website (`web_crawl`). Each row, file, record or page becomes a document. Creating, testing and syncing need a full-access key.
+
+```ts
+// Check it first: connects, reads a few records, shows the documents they would become. Nothing is saved.
+const check = await client.dataSources.test({
+  provider: 'postgres',
+  config: { host: 'db.example.com', database: 'kb', user: 'reader', table: 'public.articles', id_field: 'id', title_field: 'title', content_fields: ['body'] },
+  secret: { password: process.env.KB_DB_PASSWORD },
+});
+// check.ok, check.message (why it failed, if it did), check.preview
+
+const source = await client.dataSources.create({
+  provider: 'postgres', name: 'Support articles', config: { /* as above */ }, secret: { password: '...' },
+  collection_ids: [collectionId], frequency: 'daily',
+});
+await client.dataSources.sync(source.id);               // returns at once
+const runs = await client.dataSources.runs(source.id);  // added, updated, unchanged, removed, failed, truncated, problems
+await client.dataSources.delete(source.id);             // keeps its documents; { deleteDocuments: true } removes them too
+```
+
+Credentials are encrypted and never returned (`has_secret` says whether any are saved). Changed records are re-indexed and unchanged ones skipped, and documents the source drops are removed only when a refresh read the **whole** source. Data sources can only reach public addresses.
+
 ## Access control on retrieval
 
 Restrict a document to groups, and tell each request which groups the end user belongs to. Retrieval then returns unrestricted documents plus the ones the user's groups share, on every path (runs, agents, `collections.query`, `domains.query`).
