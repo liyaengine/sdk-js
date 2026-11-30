@@ -216,6 +216,45 @@ const flagged = await client.documents.listFlaggedChunks();
 await client.documents.resolveFlaggedChunk(flagged[0].id);
 ```
 
+### Choosing how a document is split
+
+Each document can be split its own way: `strategy` (`fixed`, `sliding_window`, `semantic`), `chunk_size` in words (100 to 2000) and `chunk_overlap` (sliding window only). It wins over the collection's defaults. Leave `indexing` out and a single collection's defaults apply, else the built-in splitter.
+
+```ts
+await client.documents.upload({ fileBase64, fileName: 'policy.pdf', indexing: { strategy: 'fixed', chunk_size: 300 } });
+
+// See where the splits would fall, before or after uploading. Stores nothing.
+const preview = await client.documents.previewIndexing({ document_id: id, indexing: { strategy: 'sliding_window', chunk_size: 300, chunk_overlap: 50 } });
+// preview.stats, preview.samples, preview.current (how it is split now)
+
+// Split an indexed document again. New passages are embedded first, then swapped in one step.
+await client.documents.reindex(id, { indexing: { strategy: 'fixed', chunk_size: 200 } });
+// 409 EDITS_WOULD_BE_REPLACED when passages were corrected: pass confirm_replace_edits: true to go ahead.
+// 409 NOT_REINDEXABLE for documents added from a website or a sync.
+```
+
+`document.indexing` reports how a document was split and where the settings came from (`upload`, `collection` or `built_in`).
+
+## Retrieval profiles
+
+A profile is a named set of search settings (`search_mode`, `top_k`, `min_similarity`, `semantic_weight`, `fusion_algorithm`, `rerank`). A search uses the profile named on the request, else the one on the collection, else the workspace default, else the built-in settings. Creating and changing profiles needs a full-access key.
+
+```ts
+const profile = await client.retrievalProfiles.create({ name: 'Policy answers', config: { top_k: 4, min_similarity: 0.8, semantic_weight: 0.45 } });
+await client.collections.update(collectionId, { retrieval_profile_id: profile.id }); // null clears it
+
+const { results, retrieval } = await client.collections.query({ query: 'refund window', profile_id: profile.id });
+// retrieval.source: 'request' | 'collection' | 'workspace_default' | 'built_in'
+
+// Try settings on your real content before saving them. Explains each passage; changes nothing, no query quota.
+const preview = await client.retrievalProfiles.preview({ query: 'refund window', config: { top_k: 3 } });
+// preview.results[0]: { meaning_score, keyword_score, rerank_score, found_by, document, collections }
+```
+
+> **Minimum match in hybrid mode.** `min_similarity` filters meaning matches; a passage that contains the exact words in the query is kept either way. Use `search_mode: 'semantic'` for one strict bar.
+
+> **Result order.** `collections.query` now returns results in the search pipeline's own order (hybrid ranking, then re-rank) instead of re-sorting by raw similarity. `similarity` still reports the real meaning similarity.
+
 ## Access control on retrieval
 
 Restrict a document to groups, and tell each request which groups the end user belongs to. Retrieval then returns unrestricted documents plus the ones the user's groups share, on every path (runs, agents, `collections.query`, `domains.query`).

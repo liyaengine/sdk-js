@@ -8,6 +8,7 @@ import { DocumentsResource } from './resources/documents.js';
 import { FilesResource } from './resources/files.js';
 import { GuardrailPoliciesResource } from './resources/guardrailPolicies.js';
 import { GuardrailTemplatesResource } from './resources/guardrailTemplates.js';
+import { RetrievalProfilesResource } from './resources/retrievalProfiles.js';
 import { PromptsResource } from './resources/prompts.js';
 import { TracesResource } from './resources/traces.js';
 import { GapsResource } from './resources/gaps.js';
@@ -41,6 +42,7 @@ export class LiyaEngine {
   readonly files: FilesResource;
   readonly guardrailPolicies: GuardrailPoliciesResource;
   readonly guardrailTemplates: GuardrailTemplatesResource;
+  readonly retrievalProfiles: RetrievalProfilesResource;
   readonly prompts: PromptsResource;
   readonly traces: TracesResource;
   readonly gaps: GapsResource;
@@ -69,6 +71,7 @@ export class LiyaEngine {
     this.files = new FilesResource(http);
     this.guardrailPolicies = new GuardrailPoliciesResource(http);
     this.guardrailTemplates = new GuardrailTemplatesResource(http);
+    this.retrievalProfiles = new RetrievalProfilesResource(http);
     this.prompts = new PromptsResource(http);
     this.traces = new TracesResource(http);
     this.gaps = new GapsResource(http);

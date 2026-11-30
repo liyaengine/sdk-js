@@ -129,7 +129,26 @@ export type {
   FlaggedChunkDetail,
   ChunkRewriteEdit,
   ChunkRewriteDraft,
+  IndexingOptions,
+  DocumentIndexing,
+  IndexingPreview,
+  IndexingPreviewStats,
+  PreviewIndexingInput,
+  ReindexDocumentInput,
+  ReindexDocumentResult,
 } from './resources/documents.js';
+export type {
+  RetrievalSearchMode,
+  RetrievalFusion,
+  RetrievalConfigSource,
+  RetrievalProfileConfig,
+  RetrievalProfile,
+  CreateRetrievalProfileInput,
+  UpdateRetrievalProfileInput,
+  PreviewRetrievalInput,
+  RetrievalPreviewResult,
+  RetrievalPreview,
+} from './resources/retrievalProfiles.js';
 export type { ParseFileInput, ParsedFile, ParsedFileFormat } from './resources/files.js';
 export type {
   RunPack,

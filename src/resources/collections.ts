@@ -25,6 +25,8 @@ export interface Collection {
   default_chunking_strategy: ChunkingStrategy | null;
   default_chunk_size: number | null;
   default_chunk_overlap: number | null;
+  /** The retrieval profile this collection searches with. `null` uses the workspace default, then the built-in settings. */
+  retrieval_profile_id: string | null;
 }
 
 export interface CreateCollectionInput {
@@ -50,6 +52,8 @@ export interface UpdateCollectionInput {
   tags?: string[];
   visibility?: CollectionVisibility;
   retrieval_config?: RetrievalConfig;
+  /** The retrieval profile this collection searches with. Send `null` to clear it. */
+  retrieval_profile_id?: string | null;
   default_embedding_model?: string;
   default_chunking_strategy?: ChunkingStrategy;
   default_chunk_size?: number;
@@ -89,8 +93,10 @@ export interface QueryCollectionsInput {
   query: string;
   /** Omitted searches every general (domain-less) collection the tenant owns. */
   collection_ids?: string[];
-  /** 1-20, default 5. */
+  /** 1-20. Wins over the profile's own `top_k`; omitted uses the profile's. */
   top_k?: number;
+  /** A saved retrieval profile to search with. Omitted uses the collection's own, then the workspace default, then the built-in settings. */
+  profile_id?: string;
   /**
    * Restrict results to what this end user may see: unrestricted documents plus
    * those restricted to one of these groups. Omitted = no restriction (you are
@@ -102,6 +108,8 @@ export interface QueryCollectionsInput {
 export interface QueryCollectionsResult {
   results: KnowledgeChunk[];
   total: number;
+  /** Which settings the search ran with. */
+  retrieval: { profile: { id: string; name: string } | null; source: 'request' | 'collection' | 'workspace_default' | 'built_in' };
 }
 
 class CollectionDomainsResource {

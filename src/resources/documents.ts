@@ -5,6 +5,68 @@ import type { HttpClient } from '../http.js';
  * than own (a document can be attached to zero, one, or many collections).
  * Mirrors /v1/documents (see openapi.yaml).
  */
+/** How a document is split into passages. Sizes are in words. Send nothing for the built-in splitter (about 1,800 characters). */
+export interface IndexingOptions {
+  /** `fixed` = equal-sized passages; `semantic` = split where the topic changes (uses embedding calls); `sliding_window` = equal passages that overlap. */
+  strategy?: 'fixed' | 'semantic' | 'sliding_window';
+  /** Words per passage, 100 to 2000. Default 512 when a strategy is set. */
+  chunk_size?: number;
+  /** Words shared by neighbouring passages. Only with `sliding_window`, and smaller than `chunk_size`. */
+  chunk_overlap?: number;
+}
+
+/** How a document was split, and where the settings came from. */
+export interface DocumentIndexing extends IndexingOptions {
+  /** `upload` = sent with the upload or a re-index; `collection` = the collection's defaults; `built_in` = the built-in splitter. */
+  source: 'upload' | 'collection' | 'built_in';
+  description: string;
+}
+
+export interface IndexingPreviewStats {
+  count: number;
+  avg_words: number;
+  min_words: number;
+  max_words: number;
+}
+
+export interface IndexingPreview {
+  options: IndexingOptions;
+  description: string;
+  stats: IndexingPreviewStats;
+  /** The first few passages, cut short. */
+  samples: Array<{ index: number; words: number; text: string }>;
+  /** Present when previewing an indexed document: how it is split now. */
+  current?: { stats: IndexingPreviewStats; description: string | null };
+  /** True when the text was rebuilt from the stored passages (older documents), so overlapping passages may repeat a few words. */
+  approximate?: boolean;
+  /** True for `semantic`, which embeds every sentence to find topic changes. */
+  uses_embeddings: boolean;
+}
+
+export interface PreviewIndexingInput {
+  /** Preview a file you are about to upload (with `file_name`)... */
+  file_base64?: string;
+  file_name?: string;
+  /** ...or a document that is already indexed. */
+  document_id?: string;
+  indexing?: IndexingOptions;
+}
+
+export interface ReindexDocumentInput {
+  indexing: IndexingOptions;
+  /** Re-indexing replaces every passage, including corrected ones. Required when any passage has been corrected. */
+  confirm_replace_edits?: boolean;
+}
+
+export interface ReindexDocumentResult {
+  id: string;
+  chunks: number;
+  previous_chunks: number;
+  /** True when the text was rebuilt from the stored passages rather than the kept original. */
+  approximate: boolean;
+  indexing: DocumentIndexing;
+}
+
 export interface Document {
   id: string;
   name: string;
@@ -15,6 +77,8 @@ export interface Document {
   uploadedBy: string;
   uploadedAt: string;
   collections: Array<{ id: string; slug: string; label: string; color: string }>;
+  /** How it was split. `null` for documents indexed before this was recorded (they used the built-in splitter). */
+  indexing?: DocumentIndexing | null;
 }
 
 export interface DocumentChunk {
@@ -40,6 +104,8 @@ export interface UploadDocumentInput {
    * one). Omitted or `null` = unrestricted. An empty array is rejected.
    */
   accessGroups?: string[] | null;
+  /** How to split this document. Wins over the collection's defaults; omitted uses them (when it goes into exactly one collection), else the built-in splitter. */
+  indexing?: IndexingOptions;
 }
 
 export interface PushDocumentInput {
@@ -103,6 +169,8 @@ export interface CreateUrlIngestionJobInput {
   depth?: number;
   category?: string;
   collectionIds?: string[];
+  /** How to split each page. Omitted uses the built-in splitter. */
+  indexing?: IndexingOptions;
 }
 
 export interface CreateFileIngestionJobInput {
@@ -110,6 +178,8 @@ export interface CreateFileIngestionJobInput {
   fileName: string;
   category?: string;
   collectionIds?: string[];
+  /** How to split this document. Omitted uses the collection's defaults (one collection only), else the built-in splitter. */
+  indexing?: IndexingOptions;
 }
 
 /** One chunk from the tenant-wide embedding store that accumulated enough human corrections to be flagged for review. */
@@ -271,6 +341,25 @@ export class DocumentsResource {
    */
   async push(input: PushDocumentInput): Promise<PushDocumentResult> {
     return this.http.post<PushDocumentResult>('/v1/documents/push', input);
+  }
+
+  /**
+   * Where the splits would fall with the settings you choose: how many passages, their sizes, and the first few. Pass a
+   * file to preview an upload, or a `document_id` to compare with how an indexed document is split now. Stores nothing.
+   * The `semantic` strategy uses embedding calls; `fixed` and `sliding_window` do not.
+   */
+  async previewIndexing(input: PreviewIndexingInput): Promise<IndexingPreview> {
+    return this.http.post<IndexingPreview>('/v1/documents/indexing/preview', { ...input, indexing: input.indexing ?? {} });
+  }
+
+  /**
+   * Split an indexed document again with new settings. Every new passage is embedded before anything changes, then the old
+   * passages are swapped for the new ones in one step, so a failure leaves the document as it was. Collections, category and
+   * access groups stay. Throws 409 `EDITS_WOULD_BE_REPLACED` when passages have been corrected and `confirm_replace_edits`
+   * is not set, 409 `NOT_REINDEXABLE` for documents added from a website or a sync, and 502 `EMBEDDING_FAILED` (nothing changed).
+   */
+  async reindex(id: string, input: ReindexDocumentInput): Promise<ReindexDocumentResult> {
+    return this.http.postLongRunning<ReindexDocumentResult>(`/v1/documents/${encodeURIComponent(id)}/reindex`, input, 120_000);
   }
 
   /**
