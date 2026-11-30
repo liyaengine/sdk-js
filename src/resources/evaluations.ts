@@ -231,6 +231,12 @@ export interface EvalRunDetail {
     case_id: string;
     passed: boolean;
     scores: unknown[];
+    /** The engine's response written out as text. For a structured intent this is JSON inside JSON: prefer `output_text` or `output_structured`. */
+    output?: unknown;
+    /** The answer, with the engine's response wrapper removed. */
+    output_text?: string | null;
+    /** The answer parsed, when it is a JSON object; otherwise null. */
+    output_structured?: Record<string, unknown> | null;
     latency_ms: number | null;
     error: string | null;
     /** Tamper-evident hash over this result's case snapshot, output, and scores — present once persisted evidence shipped. */

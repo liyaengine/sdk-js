@@ -95,6 +95,11 @@ export interface AgentCatalogEntry {
 export interface RunAgentInput {
   input: { message: string; user_id?: string; [key: string]: unknown };
   session_id?: string;
+  /**
+   * Your own conversation id, instead of ours. The first call with a key starts the conversation and later calls
+   * continue it, so you need not store `session_id`. Needs `input.user_id`; a key belongs to one user. Cannot be sent with `session_id`.
+   */
+  session_key?: string;
   /** Retrieval access context for the end user this run acts for. See AccessContext. */
   access?: AccessContext;
 }
@@ -102,6 +107,8 @@ export interface RunAgentInput {
 export interface AgentRunResult {
   run_id: string;
   session_id: string;
+  /** Echoed when the call named its conversation with `session_key`. */
+  session_key?: string;
   history_truncated: boolean;
   status: string;
   output: string;
@@ -183,12 +190,14 @@ export interface ListOptions {
   status?: string;
 }
 
-function toQuery(options: ListOptions & { session_id?: string } = {}): string {
+function toQuery(options: ListOptions & { session_id?: string; session_key?: string; user_id?: string } = {}): string {
   const params = new URLSearchParams();
   if (options.page !== undefined) params.set('page', String(options.page));
   if (options.pageSize !== undefined) params.set('pageSize', String(options.pageSize));
   if (options.status !== undefined) params.set('status', options.status);
   if (options.session_id !== undefined) params.set('session_id', options.session_id);
+  if (options.session_key !== undefined) params.set('session_key', options.session_key);
+  if (options.user_id !== undefined) params.set('user_id', options.user_id);
   const qs = params.toString();
   return qs ? `?${qs}` : '';
 }
@@ -518,7 +527,8 @@ export class AgentsResource {
     return this.http.stream<AgentRunStreamEvent>(`/v1/agents/${encodeURIComponent(agentKey)}/run/stream`, input);
   }
 
-  async listRuns(agentKey: string, options: ListOptions & { session_id?: string } = {}): Promise<{ runs: AgentRunSummary[]; pagination: Pagination }> {
+  /** Filter to one conversation with `session_id`, or with `session_key` and the `user_id` it belongs to. */
+  async listRuns(agentKey: string, options: ListOptions & { session_id?: string; session_key?: string; user_id?: string } = {}): Promise<{ runs: AgentRunSummary[]; pagination: Pagination }> {
     return this.http.get<{ runs: AgentRunSummary[]; pagination: Pagination }>(`/v1/agents/${encodeURIComponent(agentKey)}/runs${toQuery(options)}`);
   }
 

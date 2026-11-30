@@ -335,3 +335,31 @@ describe('agents.limitProposals and snooze', () => {
     expect(lastSnooze).toMatchObject({ body: { days: 7, reason: 'later' } });
   });
 });
+
+describe('agents named conversations (session_key)', () => {
+  it('sends session_key in the run body and returns the key the API echoes', async () => {
+    let body: Record<string, unknown> | undefined;
+    server.use(
+      http.post(`${BASE_URL}/v1/agents/:agentKey/run`, async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ success: true, data: { run_id: 'run_2', session_id: 'sk_1', session_key: 'conv_55', history_truncated: false, status: 'completed', output: 'ok', steps: 1, total_cost: 0.001, total_latency_ms: 10 } });
+      }),
+    );
+    const result = await client().agents.run('support-triage', { session_key: 'conv_55', input: { user_id: 'u1', message: 'hello' } });
+    expect(body).toEqual({ session_key: 'conv_55', input: { user_id: 'u1', message: 'hello' } });
+    expect(result.session_key).toBe('conv_55');
+  });
+
+  it('filters run history by session_key and user_id', async () => {
+    let url: URL | undefined;
+    server.use(
+      http.get(`${BASE_URL}/v1/agents/:agentKey/runs`, ({ request }) => {
+        url = new URL(request.url);
+        return HttpResponse.json({ success: true, data: { runs: [], pagination: { page: 1, pageSize: 20, total: 0, totalPages: 1 } } });
+      }),
+    );
+    await client().agents.listRuns('support-triage', { session_key: 'conv_55', user_id: 'u1' });
+    expect(url?.searchParams.get('session_key')).toBe('conv_55');
+    expect(url?.searchParams.get('user_id')).toBe('u1');
+  });
+});

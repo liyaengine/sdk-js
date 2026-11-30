@@ -152,6 +152,13 @@ export type {
   TestDomainToolResult,
 } from './resources/domainTools.js';
 export type {
+  GuardrailTemplateId,
+  GuardrailTemplateSetting,
+  GuardrailTemplate,
+  GuardrailTemplateChange,
+  GuardrailTemplatePreview,
+} from './resources/guardrailTemplates.js';
+export type {
   GuardrailPolicyConfig,
   GuardrailPolicy,
   CreateGuardrailPolicyInput,

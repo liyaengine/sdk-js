@@ -22,8 +22,23 @@ export interface GuardrailPolicyConfig {
       profanity_filter?: boolean;
       violence_filter?: boolean;
       blocked_topics?: string[];
+      /** What a blocked-topic refusal says. Omit for the platform's standard reply. */
+      blocked_topic_message?: string;
+      /** 'balanced' judges an instruction by how it is used, so a customer quoting an attack is not blocked; 'legacy' blocks on any match. */
+      injection_mode?: 'legacy' | 'balanced';
+      /** What to do when the injection classifier cannot be reached. */
+      ml_unavailable?: 'allow' | 'flag' | 'block';
     };
     input_max_length?: number;
+    /** How each field of a call's input is checked, not only the message. */
+    input_fields?: {
+      /** Check every input field for injected instructions. */
+      scan?: boolean;
+      /** Field names to skip. */
+      exclude?: string[];
+      /** Tell the model to treat input values as data, never as instructions. */
+      harden_prompt?: boolean;
+    };
   };
   post_llm?: {
     schema_validation?: { enabled?: boolean };

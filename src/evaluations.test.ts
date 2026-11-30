@@ -398,3 +398,18 @@ describe('evaluations suites that run an agent or a workflow', () => {
     expect([noAgent, noIntent]).toHaveLength(2);
   });
 });
+
+describe('evaluations.runs.get answers', () => {
+  it('returns each result with the answer ready to use, not only the engine response', async () => {
+    server.use(
+      http.get(`${BASE_URL}/v1/evals/runs/run_x`, () => HttpResponse.json({
+        success: true,
+        data: { id: 'run_x', status: 'completed', stage: null, progress: 100, mean_score: 4, dimension_scores: null, cases_total: 1, cases_passed: 1, started_at: '2026-01-01T00:00:00Z', completed_at: '2026-01-01T00:01:00Z', error: null, evaluation_outcome: 'passed', gate_decision: null, gate_failure_reasons: null,
+          results: [{ case_id: 'c1', passed: true, scores: [], output: '{"response":{}}', output_text: '{"category":"duplicate"}', output_structured: { category: 'duplicate' }, latency_ms: 10, error: null }] },
+      })),
+    );
+    const run = await client().evaluations.runs.get('run_x');
+    expect(run.results[0].output_structured?.category).toBe('duplicate');
+    expect(run.results[0].output_text).toBe('{"category":"duplicate"}');
+  });
+});

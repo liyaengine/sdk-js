@@ -70,6 +70,8 @@ export interface RunUsage {
 export interface ChatRunData {
   response: {
     content: string;
+    /** The answer parsed as JSON, for an intent with an output schema. Absent otherwise. */
+    structured?: Record<string, unknown> | null;
     intent: string;
     confidence: number | null;
     sources: Array<Record<string, unknown>>;

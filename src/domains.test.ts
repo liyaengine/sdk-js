@@ -302,6 +302,23 @@ describe('intents.run', () => {
   });
 });
 
+describe('intents.run structured answers', () => {
+  it('types the parsed output of an intent with an output schema, next to the text', async () => {
+    server.use(
+      http.post(`${BASE_URL}/v1/run`, () => HttpResponse.json({
+        success: true,
+        data: {
+          response: { content: '{"category":"duplicate"}', structured: { category: 'duplicate' }, intent: 'classify', confidence: 0.9, sources: [], metadata: { guardrails_passed: true, grounding_verified: true, flags: [] } },
+          session: { id: 's1', turns: 1, memory_updated: false }, execution: { steps: 3, latency_ms: 10, retrieval_ms: 0 },
+        },
+      })),
+    );
+    const result = await client().intents.run({ domain: 'd', intent: 'classify', input: { user_id: 'u1', message: 'x' } });
+    if (!('response' in result.data)) throw new Error('expected an intent answer');
+    expect(result.data.response.structured?.category).toBe('duplicate');
+  });
+});
+
 describe('intents.stream', () => {
   it('yields token frames in order, ending with a done frame', async () => {
     const events = [];

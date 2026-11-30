@@ -257,6 +257,15 @@ const result = await client.agents.run(agent.agent_key, {
 
 const history = await client.agents.listRuns(agent.agent_key);
 
+// Name your own conversations: no need to store our session_id. The first call
+// with a key starts the conversation, later calls continue it. Needs
+// input.user_id; a key belongs to one user.
+await client.agents.run(agent.agent_key, {
+  session_key: 'conv_55',
+  input: { user_id: 'cust_812', message: 'I can\'t pay this month.' },
+});
+const thread = await client.agents.listRuns(agent.agent_key, { session_key: 'conv_55', user_id: 'cust_812' });
+
 // runStream() — real-time step progress instead of a single awaited result.
 // Step-level, not token-level: the agent orchestration loop has no
 // streaming synthesis call, so there's no token delta to forward. What
@@ -366,6 +375,8 @@ const waiting = await client.workflows.approvals.list({ status: 'pending' });
 ```
 
 ## Evaluations
+
+> **New in 0.23.0:** `guardrailTemplates`, `session_key` on `agents.run()` and `agents.listRuns()`, `structured` on an intent's run response, `output_text` and `output_structured` on each evaluation result, and the newer policy settings (`injection_mode`, `ml_unavailable`, `input_fields`, `blocked_topic_message`) on `GuardrailPolicyConfig`. Nothing is removed or renamed.
 
 A Suite binds a Dataset to one intent, agent or workflow; `suites.run()` runs it for real and scores what it produces. `runs.submit()`/`evaluations.score()` score a response you already generated yourself — no intent execution involved.
 
@@ -494,6 +505,22 @@ console.log(check.passed, check.content); // false, redacted content
 const stats = await client.guardrailPolicies.analytics(strict.id, 30);
 const versions = await client.guardrailPolicies.versions.list(strict.id);
 ```
+
+### Templates
+
+A template is a starting point for one industry (general, financial services, healthcare) and one audience (customer or staff). Previewing saves nothing: it returns the settings and what they would change. Create a policy from `preview.config` to apply it.
+
+```ts
+const templates = await client.guardrailTemplates.list(); // ids like 'financial-staff', 'healthcare-member'
+
+const preview = await client.guardrailTemplates.preview('healthcare-member');
+console.log(preview.changes.map((c) => `${c.label}: ${c.from} -> ${c.to}`));
+
+const policy = await client.guardrailPolicies.create({ name: 'Member help', config: preview.config });
+await client.guardrailPolicies.attach(policy.id, 'agent', agent.id);
+```
+
+Pass a policy's `config` as the second argument to preview a template against it instead of the defaults.
 
 > The platform's ML classifier (for injection detection and grounding/hallucination checks) isn't a field on `config` — it's an infrastructure capability that activates automatically whenever it's configured tenant-wide, layered on top of `content_policy.injection_detection` and `post_llm.hallucination_check`. There's nothing to toggle for it specifically.
 
