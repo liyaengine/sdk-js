@@ -131,6 +131,8 @@ export type {
   ChunkRewriteDraft,
   IndexingOptions,
   DocumentIndexing,
+  DocumentsPage,
+  ListDocumentsPageInput,
   IndexingPreview,
   IndexingPreviewStats,
   PreviewIndexingInput,

@@ -39,8 +39,16 @@ const fixtureJob = {
 let draftCalls = 0;
 let draftStatus = 200;
 
+let pageQuery = '';
 const server = setupServer(
-  http.get(`${BASE_URL}/v1/documents`, () => HttpResponse.json({ success: true, data: { documents: [fixtureDocument], total: 1 } })),
+  http.get(`${BASE_URL}/v1/documents`, ({ request }) => {
+    const url = new URL(request.url);
+    if (url.searchParams.has('page')) {
+      pageQuery = url.search;
+      return HttpResponse.json({ success: true, data: { documents: [{ ...fixtureDocument, dataSource: { id: 'ds_1', name: 'Support DB' } }], total: 41, page: 2, page_size: 10, totals: { documents: 50, chunks: 200, size_kb: 900 }, sources: [{ id: 'ds_1', name: 'Support DB', provider: 'postgres', documents: 41, chunks: 160, size_kb: 700, last_synced_at: null }] } });
+    }
+    return HttpResponse.json({ success: true, data: { documents: [fixtureDocument], total: 1 } });
+  }),
   http.get(`${BASE_URL}/v1/documents/doc_123`, () => HttpResponse.json({ success: true, data: fixtureDocumentDetail })),
   http.delete(`${BASE_URL}/v1/documents/doc_123`, () => HttpResponse.json({ success: true })),
   http.post(`${BASE_URL}/v1/documents`, () => {
@@ -105,6 +113,16 @@ function client(): LiyaEngine {
 }
 
 describe('documents', () => {
+  it('lists one page with filters, and says which data source a document came from', async () => {
+    const page = await client().documents.listPage({ page: 2, pageSize: 10, q: 'refund', source: 'ds_1', sort: 'name', dir: 'asc', includeSources: true });
+    const q = new URLSearchParams(pageQuery);
+    expect(Object.fromEntries(q)).toEqual({ page: '2', page_size: '10', q: 'refund', source: 'ds_1', sort: 'name', dir: 'asc', include_sources: 'true' });
+    expect(page.total).toBe(41);
+    expect(page.totals.documents).toBe(50);
+    expect(page.documents[0].dataSource).toEqual({ id: 'ds_1', name: 'Support DB' });
+    expect(page.sources?.[0].documents).toBe(41);
+  });
+
   it('lists, gets (with chunkList), and deletes', async () => {
     const documents = await client().documents.list();
     expect(documents).toEqual([fixtureDocument]);

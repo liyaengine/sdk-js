@@ -79,6 +79,40 @@ export interface Document {
   collections: Array<{ id: string; slug: string; label: string; color: string }>;
   /** How it was split. `null` for documents indexed before this was recorded (they used the built-in splitter). */
   indexing?: DocumentIndexing | null;
+  /** The data source that brought this document in, or `null` for one added by hand. Present in paged results. */
+  dataSource?: { id: string; name: string } | null;
+}
+
+export interface ListDocumentsPageInput {
+  /** 1-based. */
+  page: number;
+  /** 1 to 100. Default 25. */
+  pageSize?: number;
+  /** Words in the name. */
+  q?: string;
+  /** A collection id, or `none` for documents in no collection. */
+  collection?: string;
+  category?: string;
+  /**
+   * `default` (documents added by hand; the default), `uploaded` (the same, without source summaries), `all` (every document),
+   * or a data source id (that source's documents).
+   */
+  source?: string;
+  sort?: 'name' | 'category' | 'chunks' | 'size' | 'uploaded';
+  dir?: 'asc' | 'desc';
+  /** With `source: 'default'`, also return one summary row per data source in `sources`. */
+  includeSources?: boolean;
+}
+
+export interface DocumentsPage {
+  documents: Document[];
+  total: number;
+  page: number;
+  page_size: number;
+  /** Across the whole workspace, whatever the filters. */
+  totals: { documents: number; chunks: number; size_kb: number };
+  /** One row per data source, when `includeSources` was set. */
+  sources?: Array<{ id: string; name: string; provider: string | null; documents: number; chunks: number; size_kb: number; last_synced_at: string | null }>;
 }
 
 export interface DocumentChunk {
@@ -308,6 +342,18 @@ export class DocumentsResource {
   async list(): Promise<Document[]> {
     const { documents } = await this.http.get<{ documents: Document[]; total: number }>('/v1/documents');
     return documents;
+  }
+
+  /**
+   * One page of documents, filtered and sorted by the database. Prefer this over `list()` once a workspace has many documents: a data source
+   * can add one per record. By default only documents added by hand are listed; pass `source` to see a data source's documents or `all`.
+   */
+  async listPage(input: ListDocumentsPageInput): Promise<DocumentsPage> {
+    const params = new URLSearchParams({ page: String(input.page) });
+    if (input.pageSize !== undefined) params.set('page_size', String(input.pageSize));
+    for (const k of ['q', 'collection', 'category', 'source', 'sort', 'dir'] as const) if (input[k] !== undefined) params.set(k, String(input[k]));
+    if (input.includeSources) params.set('include_sources', 'true');
+    return this.http.get<DocumentsPage>(`/v1/documents?${params.toString()}`);
   }
 
   /** Includes the document's full chunk list. */

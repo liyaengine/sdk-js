@@ -1,7 +1,7 @@
 import type { HttpClient } from '../http.js';
 import type { IndexingOptions } from './documents.js';
 
-export type DataSourceProvider = 'postgres' | 'mysql' | 's3' | 'rest_api' | 'web_crawl';
+export type DataSourceProvider = 'postgres' | 'mysql' | 's3' | 'rest_api' | 'web_crawl' | 'app';
 export type SyncFrequency = 'manual' | 'hourly' | 'every_6_hours' | 'daily' | 'weekly';
 
 /** One sync of a data source: what it did to the documents. */
@@ -57,12 +57,13 @@ export interface CreateDataSourceInput {
    * The provider's settings. `postgres` and `mysql`: `host`, `port`, `database`, `user`, `ssl` (`verify` or `require`), then `table` or a
    * read-only `query`, and `id_field`, `title_field`/`title_template`, `content_fields`/`content_template`. `s3`: `bucket`, `prefix`, `region`,
    * `endpoint`, `extensions`. `rest_api`: `url`, `auth`, `pagination`, `items_path`, the same mapping fields. `web_crawl`: `url`, `depth`, `max_pages`,
-   * `include`, `exclude`. A template uses `{{field}}` placeholders.
+   * `include`, `exclude`. `app`: `toolkit` (`notion`, `googledrive` or `confluence`), `scope` (Notion title words, a Drive folder id or a Confluence space id), `max_items`; it
+   * reads through the app connected on the Integrations page. A template uses `{{field}}` placeholders.
    */
   config: Record<string, unknown>;
   /**
    * Credentials, encrypted at rest and never returned. `postgres`/`mysql`: `{ password }`. `s3`: `{ access_key_id, secret_access_key }`.
-   * `rest_api`: `{ value }`. Not used by `web_crawl`.
+   * `rest_api`: `{ value }`. Not used by `web_crawl` or `app`.
    */
   secret?: Record<string, unknown>;
   /** Where the documents go. */
