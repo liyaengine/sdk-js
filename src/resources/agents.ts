@@ -1,5 +1,6 @@
 import type { HttpClient } from '../http.js';
 import type { AccessContext } from './run.js';
+import type { RunAttachment, DocumentProvenance, KeptDocument, DownloadedDocument } from './runDocuments.js';
 
 export type AgentStatus = 'draft' | 'active' | 'inactive' | 'error';
 
@@ -93,7 +94,17 @@ export interface AgentCatalogEntry {
 }
 
 export interface RunAgentInput {
-  input: { message: string; user_id?: string; [key: string]: unknown };
+  input: {
+    message: string;
+    user_id?: string;
+    /**
+     * Documents for the agent to read: scans, photos, PDFs and the like. The agent must accept documents (`behavior_config.documents.accept`),
+     * or the call is refused with `DOCUMENTS_NOT_ACCEPTED`. See `attachmentFromBytes`. What the run made of each file comes back as
+     * `attachments` on the result.
+     */
+    attachments?: RunAttachment[];
+    [key: string]: unknown;
+  };
   session_id?: string;
   /**
    * Your own conversation id, instead of ours. The first call with a key starts the conversation and later calls
@@ -115,6 +126,11 @@ export interface AgentRunResult {
   steps: number;
   total_cost: number;
   total_latency_ms: number | null;
+  /**
+   * What the run made of each attached file: which pages were read by AI, a second reading of the figures, any disagreement to check against
+   * the original, and the kept copy when the agent keeps originals. No file bytes or text. Present only when files were attached.
+   */
+  attachments?: DocumentProvenance[];
 }
 
 /** One orchestration step (@liyaengine/core's AgentOrchestrator) — an `llm_call` turn or a `tool_execution`. */
@@ -525,6 +541,25 @@ export class AgentsResource {
   /** Same input as run() — real-time step progress instead of a single awaited result. See AgentRunStreamEvent. */
   runStream(agentKey: string, input: RunAgentInput): AsyncGenerator<AgentRunStreamEvent, void, undefined> {
     return this.http.stream<AgentRunStreamEvent>(`/v1/agents/${encodeURIComponent(agentKey)}/run/stream`, input);
+  }
+
+  /**
+   * The originals kept for a run, when the agent keeps them (`behavior_config.documents.keep_days`). Metadata only; expired documents are not listed.
+   */
+  async listRunDocuments(agentKey: string, runId: string): Promise<KeptDocument[]> {
+    const { documents } = await this.http.get<{ documents: KeptDocument[] }>(`/v1/agents/${encodeURIComponent(agentKey)}/runs/${encodeURIComponent(runId)}/documents`);
+    return documents;
+  }
+
+  /** One kept original, decrypted. Throws 404 `DOCUMENT_NOT_FOUND` when it was deleted or has expired. */
+  async downloadRunDocument(agentKey: string, runId: string, documentId: string): Promise<DownloadedDocument> {
+    const out = await this.http.getBinary(`/v1/agents/${encodeURIComponent(agentKey)}/runs/${encodeURIComponent(runId)}/documents/${encodeURIComponent(documentId)}`);
+    return { fileName: out.fileName ?? 'document', contentType: out.contentType, data: out.data };
+  }
+
+  /** Deletes a kept original. Needs a full-access key. */
+  async deleteRunDocument(agentKey: string, runId: string, documentId: string): Promise<void> {
+    await this.http.delete(`/v1/agents/${encodeURIComponent(agentKey)}/runs/${encodeURIComponent(runId)}/documents/${encodeURIComponent(documentId)}`);
   }
 
   /** Filter to one conversation with `session_id`, or with `session_key` and the `user_id` it belongs to. */

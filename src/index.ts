@@ -152,6 +152,8 @@ export type {
   RetrievalPreview,
 } from './resources/retrievalProfiles.js';
 export type { ParseFileInput, ParsedFile, ParsedFileFormat } from './resources/files.js';
+export { attachmentFromBytes } from './resources/runDocuments.js';
+export type { RunAttachment, DocumentProvenance, DocumentDisagreement, AgentDocumentsConfig, KeptDocument, DownloadedDocument } from './resources/runDocuments.js';
 export type {
   RunPack,
   AccessContext,

@@ -113,6 +113,32 @@ export class HttpClient {
     return this.request<T>('GET', path);
   }
   /**
+   * `GET {path}` for an endpoint that returns a file, not JSON (a kept document). Same auth and error handling as every other call: a failure
+   * arrives as the usual JSON error envelope and is thrown as a LiyaEngineAPIError. Not retried on 4xx.
+   */
+  async getBinary(path: string): Promise<{ data: Uint8Array; contentType: string; fileName: string | null }> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      const res = await this.fetchImpl(`${this.baseUrl}${path}`, { method: 'GET', headers: { Authorization: `Bearer ${this.apiKey}` }, signal: controller.signal });
+      if (!res.ok) {
+        let json: ErrorEnvelope | null = null;
+        try { json = await res.json(); } catch { /* not JSON */ }
+        if (json && json.success === false) throw new LiyaEngineAPIError(res.status, json.error.code, json.error.message, json.error.details);
+        throw new LiyaEngineAPIError(res.status, 'DOWNLOAD_FAILED', `Download failed with status ${res.status}`);
+      }
+      const disposition = res.headers.get('content-disposition') ?? '';
+      const match = /filename="?([^";]+)"?/i.exec(disposition);
+      return { data: new Uint8Array(await res.arrayBuffer()), contentType: res.headers.get('content-type') ?? 'application/octet-stream', fileName: match ? match[1] : null };
+    } catch (err) {
+      if (err instanceof LiyaEngineAPIError) throw err;
+      if (err instanceof DOMException && err.name === 'AbortError') throw new LiyaEngineNetworkError(`Request timed out after ${this.timeoutMs}ms`, err);
+      throw new LiyaEngineNetworkError('Network request failed', err);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  /**
    * `GET {path}` returning the parsed body as-is, for the rare read whose envelope carries top-level siblings
    * beyond `{success, data}` — today `GET /v1/traces`, whose `pagination` and `sort` sit beside `data`.
    */

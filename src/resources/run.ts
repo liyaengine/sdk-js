@@ -1,3 +1,4 @@
+import type { DocumentProvenance, RunAttachment } from './runDocuments.js';
 /**
  * Types for POST /v1/run and POST /v1/run/stream — the primary way to
  * invoke LiyaEngine directly (no Domain/Agent/Workflow object to create
@@ -35,7 +36,10 @@ export interface RunIntentInput {
    * string that identifies your end user (for example the id from your own system).
    * A call without it is rejected with `INVALID_INPUT`. `input.user.id` also works.
    */
-  input?: Record<string, unknown>;
+  input?: Record<string, unknown> & {
+    /** Documents for the intent's prompt to read as `{{attachments_text}}`. The intent's prompt must use that variable, or the call is refused with `DOCUMENTS_NOT_ACCEPTED`. */
+    attachments?: RunAttachment[];
+  };
   /** Shorthand for input.message. */
   message?: string;
   session_id?: string;
@@ -57,6 +61,8 @@ export interface RunMeta {
   cached: boolean;
   agentic_execution?: unknown;
   knowledge_context?: unknown[];
+  /** What the run made of each attached file (see `attachmentFromBytes`). Present only when files were attached to the intent's input. */
+  attachments?: DocumentProvenance[];
 }
 
 export interface RunUsage {
@@ -114,6 +120,8 @@ export type RunStreamEvent =
   /** Custom-domain intents only: the retrieved evidence, sent once before the first token. */
   | { type: 'sources'; sources: RunStreamSource[] }
   | { type: 'token'; delta: string }
+  /** Sent once, first, when files were attached: what the run made of each. */
+  | { type: 'attachments'; attachments: DocumentProvenance[] }
   | {
       type: 'done';
       session_id: string;
