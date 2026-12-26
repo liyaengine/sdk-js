@@ -78,7 +78,7 @@ export interface EvaluationGatePolicy {
 }
 
 /** What a suite runs. An agent or workflow really runs during an evaluation; a prompt is tested through an intent that uses it. */
-export type EvalTargetType = 'intent' | 'agent' | 'workflow';
+export type EvalTargetType = 'intent' | 'agent' | 'workflow' | 'guardrail_policy';
 
 /** Something running an agent or workflow could do for real: call one of your actions, notify, stop for approval, start a workflow, and so on. */
 export interface EvalSideEffect { kind: string; count: number; label: string }
@@ -150,6 +150,8 @@ export type CreateEvalSuiteInput = CreateEvalSuiteBase & (
   | { target_type?: 'intent'; domain_key: string; intent_key: string }
   | { target_type: 'agent'; agent_id: string; acknowledge_side_effects?: boolean }
   | { target_type: 'workflow'; workflow_id: string; acknowledge_side_effects?: boolean }
+  /** Checks each case against a guardrail policy's own rules: no model, no cost, nothing to acknowledge. A case's `expected_output` is like `{ action: 'block' }`. */
+  | { target_type: 'guardrail_policy'; policy_id: string }
 );
 
 /** Everything a suite can run. A prompt cannot run alone, so it is tested through the intents listed under `bound_intents`. */
@@ -157,6 +159,7 @@ export interface EvalTargetOptions {
   intents: Array<{ domain_key: string; domain_name: string; intent_key: string; name: string; is_active: boolean }>;
   agents: Array<{ id: string; key: string; name: string; status: string; domain_key: string | null; side_effects: EvalSideEffect[] }>;
   workflows: Array<{ id: string; key: string; name: string; status: string; domain_key: string | null; side_effects: EvalSideEffect[] }>;
+  guardrail_policies?: Array<{ id: string; name: string; is_active: boolean }>;
   prompts: Array<{ id: string; key: string; name: string; status: string; bound_intents: Array<{ domain_key: string; intent_key: string; name: string }> }>;
 }
 

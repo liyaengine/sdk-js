@@ -7,6 +7,7 @@ import { DomainsResource, IntentsResource } from './resources/domains.js';
 import { DocumentsResource } from './resources/documents.js';
 import { FilesResource } from './resources/files.js';
 import { GuardrailPoliciesResource } from './resources/guardrailPolicies.js';
+import { GuardrailsResource } from './resources/guardrails.js';
 import { GuardrailTemplatesResource } from './resources/guardrailTemplates.js';
 import { RetrievalProfilesResource } from './resources/retrievalProfiles.js';
 import { DataSourcesResource } from './resources/dataSources.js';
@@ -42,6 +43,8 @@ export class LiyaEngine {
   readonly documents: DocumentsResource;
   readonly files: FilesResource;
   readonly guardrailPolicies: GuardrailPoliciesResource;
+  /** The stateless guardrail check. */
+  readonly guardrails: GuardrailsResource;
   readonly guardrailTemplates: GuardrailTemplatesResource;
   readonly retrievalProfiles: RetrievalProfilesResource;
   readonly dataSources: DataSourcesResource;
@@ -72,6 +75,7 @@ export class LiyaEngine {
     this.documents = new DocumentsResource(http);
     this.files = new FilesResource(http);
     this.guardrailPolicies = new GuardrailPoliciesResource(http);
+    this.guardrails = new GuardrailsResource(http);
     this.guardrailTemplates = new GuardrailTemplatesResource(http);
     this.retrievalProfiles = new RetrievalProfilesResource(http);
     this.dataSources = new DataSourcesResource(http);

@@ -546,6 +546,20 @@ If the agent later gains a capability, runs are refused with `SIDE_EFFECTS_CHANG
 
 ## Guardrail Policies
 
+> **New in 0.26.0:** `guardrails.check()` / `checkMany()` (the standalone guardrail check, with `items`, `system_prompt`, `degraded` and `usage`), policy test cases and the Evaluation Studio (`guardrailPolicies.tests()`, a `guardrail_policy` suite target), `draftRun()`, `impact()` and `markImpact()` to try a change before publishing, the optional publish `gate`, `starterPacks`, `upgradeDefaults()`, and the full policy settings on `GuardrailPolicyConfig` (personal data by type, custom patterns, topic actions, context scan, floor reply, children and teens profile, answer checks). `acknowledge_weakening` and `weakening_reason` on `update()`. Nothing is removed or renamed.
+
+```ts
+const v = await client.guardrails.check({ stage: 'pre_llm', content: userMessage });
+if (v.action === 'block') return v.reply;          // safe to show; the model was never called
+if (v.degraded) log('a check did not run in full'); // not a decision: an ordinary message is still 'allow'
+
+// Try a change before it is live.
+const run = await client.guardrailPolicies.draftRun(policy.id, { config: draft });
+const impact = await client.guardrailPolicies.impact(policy.id, { config: draft, days: 7 });
+await client.guardrailPolicies.gate.set({ enabled: true, scope: 'critical' }); // refuse a publish that breaks a test case
+```
+
+
 The tenant-configurable safety config that replaces a single hardcoded, global pipeline every tenant used to share identically — PII detection, content policy, schema/action validation, and hallucination checks, all tunable per policy. Every tenant always has exactly one `is_default` policy; a domain/intent/agent/action with no policy attached falls through to it.
 
 ```ts

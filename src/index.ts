@@ -193,7 +193,27 @@ export type {
   TestGuardrailPolicyResult,
   GuardrailPolicyVersionSummary,
   GuardrailPolicyAnalytics,
+  GuardrailPiiKind,
+  GuardrailVerdictAction,
+  GuardrailTestCaseInput,
+  GuardrailDraftCaseResult,
+  GuardrailDraftRun,
+  GuardrailImpact,
+  GuardrailImpactExample,
+  GuardrailPolicyTests,
+  GuardrailGate,
+  GuardrailStarterPack,
+  GuardrailDefaultsUpgrade,
 } from './resources/guardrailPolicies.js';
+export type {
+  GuardrailAction,
+  GuardrailCheckInput,
+  GuardrailCheckBatchInput,
+  GuardrailCheckUsage,
+  GuardrailVerdict,
+  GuardrailCheckResult,
+  GuardrailCheckBatchResult,
+} from './resources/guardrails.js';
 export type {
   PromptVariable,
   PromptModelHints,
