@@ -159,7 +159,7 @@ export interface EvalTargetOptions {
   intents: Array<{ domain_key: string; domain_name: string; intent_key: string; name: string; is_active: boolean }>;
   agents: Array<{ id: string; key: string; name: string; status: string; domain_key: string | null; side_effects: EvalSideEffect[] }>;
   workflows: Array<{ id: string; key: string; name: string; status: string; domain_key: string | null; side_effects: EvalSideEffect[] }>;
-  guardrail_policies?: Array<{ id: string; name: string; is_active: boolean }>;
+  guardrail_policies?: Array<{ id: string; name: string; is_active: boolean; is_default: boolean }>;
   prompts: Array<{ id: string; key: string; name: string; status: string; bound_intents: Array<{ domain_key: string; intent_key: string; name: string }> }>;
 }
 
