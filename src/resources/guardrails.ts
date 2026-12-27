@@ -29,6 +29,10 @@ export interface GuardrailCheckUsage {
   output_tokens?: number;
   /** What those calls cost at the model's list price. It is also added to the project's usage and monthly cost. */
   cost_usd: number;
+  /** Policy model calls still running when the response was sent. A rule that stops a message early can return before the model answers; the call still finishes and is billed to the project. */
+  model_calls_pending?: number;
+  /** False when `model_calls_pending` is above 0, so the figures leave those calls out. */
+  cost_complete?: boolean;
 }
 
 /** The verdict on one text. Act on `action`; read `categories` for why. */
