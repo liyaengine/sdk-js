@@ -23,8 +23,11 @@ export interface GuardrailCheckBatchInput extends Omit<GuardrailCheckInput, 'con
 export interface GuardrailCheckUsage {
   items: number;
   characters: number;
-  /** The rules call no model. */
+  /** Policy model calls this check made. The rules call no model, so this is 0 unless the platform has the policy model on. */
   model_calls: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  /** What those calls cost at the model's list price. It is also added to the project's usage and monthly cost. */
   cost_usd: number;
 }
 
